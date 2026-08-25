@@ -108,6 +108,25 @@ python -m noritsu.cli ./negatives/ -o ./positives/
   or pass `--dmin` manually.
 * Start with defaults, then tune `--contrast` and `--sat`.
 
+### Let the tool pick the parameters
+
+`noritsu.autoparam` classifies a scan as thin / normal / dense from its
+density range and suggests CLI arguments, including look presets:
+
+```
+python -m noritsu.autoparam scan.tif              # analysis + suggestion
+python -m noritsu.autoparam scan.tif --look punchy
+```
+
+It can also fit your render to Negative Lab Pro's "Noritsu" output
+(Addendum-17 workflow): point `--nlp` at an NLP-exported TIFF of the same
+frame and it produces a calibration LUT usable via `--calib`:
+
+```
+python -m noritsu.autoparam coolscan_raw.tif --nlp nlp_render.tif
+python -m noritsu.cli coolscan_raw.tif -o out.tif --calib nlp_render.calib.npz
+```
+
 ### Pipeline
 
 1. linearize input (optional sRGB EOTF)
@@ -151,6 +170,14 @@ close the rest.
 **Visually**, the output is excellent on all stocks — "oh fuck yeah these are
 so good" (actual user quote). The gap is academic: per-frame density estimation
 variation plus missing per-film tables. It does not affect the practical result.
+
+**Ceiling reference**: a separate research line (`noritsu.audit` in the
+negative-universal repo) replays the *exact* installer pixel pipeline — real
+captured engine tables, stage-by-stage — and scores NCC 0.85–0.97 against
+machine TIFFs across all 35 corpus frames (mean: Portra 400 0.942, Portra 160
+0.899, Superia 800 0.890). That is the honest upper bound of software-only
+reproduction; this CLI trades a few points of NCC for portability to any
+scanner's files.
 
 ### Per-stock calibration profiles
 
@@ -211,6 +238,30 @@ mosaic) and read via tifffile without a rawpy demosaic pass, which would
 otherwise mangle them; camera NEFs still go to rawpy.
 
 See `samples/compare.jpg` for a side-by-side.
+
+## IR dust removal (Digital ICE-style)
+
+`noritsu.ice` implements the Noritsu ICE/masking model for scanners that
+capture an infrared channel (Coolscan RGBI TIFFs, Scan Studio 4-channel
+archives): dust and scratches block IR, so excess local IR density marks
+defects, and masked pixels are inpainted from surrounding clean film.
+
+```
+python -m noritsu.ice scan_rgbi.tif -o clean.tif              # cleaned RGB
+python -m noritsu.ice scan_rgbi.tif -o clean.tif --soft       # gradual masking blend
+python -m noritsu.ice scan_rgbi.tif -o out.tif --render       # ICE + full render
+```
+
+```python
+from noritsu.ice import remove_dust, load_rgbi
+rgbi = load_rgbi("scan_rgbi.tif")            # float32 (H,W,4) in [0,1]
+clean, mask = remove_dust(rgbi[..., :3], rgbi[..., 3], return_mask=True)
+```
+
+Detection defaults (excess-IR-density threshold 0.10 ≈ transmittance ratio
+0.80) were validated on real Coolscan RGBI data. The LS-600's own ICE runs
+on a physical fourth CCD plane that ordinary captures don't contain — this
+module applies the same *idea* to any scanner's IR channel.
 
 ## Documentation
 
